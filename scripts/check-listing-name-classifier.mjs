@@ -8,7 +8,7 @@
  *
  * Usage: node scripts/check-listing-name-classifier.mjs
  */
-import { classifyListingName, isPublicListingNameOk } from "./lib/listingNameClassifier.mjs";
+import { classifyListingName, isPublicListingNameOk, suggestCanonicalListingName } from "./lib/listingNameClassifier.mjs";
 
 // Aggregator / directory / bare city+open-mic names — must be rejected.
 const MUST_REJECT = [
@@ -113,6 +113,10 @@ const MUST_REJECT = [
   "Coffee Shop",
   "events-music",
   "Events & Music",
+  "Beneath the grind: Inside open mic night at Riverside's downtown coffee house",
+  "American Legion offers open mic night",
+  "Comedy Open Mic Tickets, Live at Small Room",
+  "Crescendo Studios Open Mic Nights » Ian Eric, IL",
 ];
 
 // Real venue / event names — must pass.
@@ -128,6 +132,15 @@ const MUST_ALLOW = [
   "Avalon Park Open Mic Night & Community Kick Back",
   "Zack's Open Mic Night",
   "Cafe Wha?",
+  "The Inside Track",
+  "Tickets Please Bar",
+  "American Legion Post 123",
+];
+
+const CANONICAL = [
+  ["American Legion offers open mic night", "American Legion"],
+  ["Comedy Open Mic Tickets, Live at Small Room", "Small Room"],
+  ["Crescendo Studios Open Mic Nights » Ian Eric, IL", "Crescendo Studios"],
 ];
 
 const failures = [];
@@ -140,6 +153,16 @@ for (const name of MUST_ALLOW) {
   if (!isPublicListingNameOk(name)) {
     failures.push(`SHOULD ALLOW but rejected (${classifyListingName(name)}): ${JSON.stringify(name)}`);
   }
+}
+for (const [raw, expected] of CANONICAL) {
+  const got = suggestCanonicalListingName(raw);
+  if (got !== expected) {
+    failures.push(`CANONICAL ${JSON.stringify(raw)} => ${JSON.stringify(got)}, expected ${JSON.stringify(expected)}`);
+  }
+}
+const unclear = "Beneath the grind: Inside open mic night at Riverside's downtown coffee house";
+if (suggestCanonicalListingName(unclear) != null) {
+  failures.push(`unclear headline should stay unpublished, got ${JSON.stringify(suggestCanonicalListingName(unclear))}`);
 }
 
 if (failures.length) {

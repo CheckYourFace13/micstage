@@ -6,7 +6,7 @@ import type {
 } from "@/generated/prisma/client";
 import { slugify } from "@/lib/slug";
 import { buildListingAboutFromLead } from "@/lib/publicListings/listingAboutFromLead";
-import { classifyListingName, classifyPublicDisplayQuality } from "@/lib/publicListings/listingQuality";
+import { classifyListingName, classifyPublicDisplayQuality, suggestCanonicalListingName } from "@/lib/publicListings/listingQuality";
 
 function uniqueSlug(base: string, used: Set<string>): string {
   let slug = base;
@@ -55,15 +55,18 @@ export async function publishGrowthLeadAsListing(
   if (!baseName) {
     return { created: false, skipReason: "missing_name" };
   }
-  const nameReject = classifyListingName(baseName);
+  // Headlines publish under the venue name when it is obvious. Unclear ones stay unpublished.
+  const cleaned = suggestCanonicalListingName(baseName);
+  const candidate = cleaned ?? baseName;
+  const nameReject = classifyListingName(candidate);
   if (nameReject) {
     return { created: false, skipReason: `failed_classifier_${nameReject}` };
   }
 
   // Public display-quality gate: reject deterministic junk; prefer cleaned titles.
-  let publishName = baseName;
+  let publishName = candidate;
   const displayQ = classifyPublicDisplayQuality({
-    name: baseName,
+    name: candidate,
     city: lead.city,
     region: lead.region,
   });

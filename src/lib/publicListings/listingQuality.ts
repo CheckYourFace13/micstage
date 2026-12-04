@@ -268,6 +268,39 @@ function looksLikeNewsHeadline(name: string): boolean {
   return false;
 }
 
+/**
+ * Article headlines and breadcrumb scrapes that were stored as venue names.
+ * Keep in sync with scripts/lib/listingNameClassifier.mjs.
+ */
+const ARTICLE_HEADLINE =
+  /[»«]|(\boffers\s+open[\s-]?mic\b)|(\btickets?\b[\s,:-]{0,8}live\s+at\b)|(:\s*inside\b)|(\binside\s+open[\s-]?mic\b)/i;
+
+function stripOpenMicTail(value: string): string {
+  return value.replace(/\s+open[\s-]?mic(?:\s+nights?)?\s*$/i, "").trim();
+}
+
+/** Pull a venue name out of a headline when the remainder is a short identity. */
+function extractVenueFromHeadline(name: string): string | null {
+  const n = name.trim();
+  if (/[»«]/.test(n)) {
+    const left = stripOpenMicTail((n.split(/[»«]/)[0] ?? "").trim());
+    return left.length >= 4 ? left : null;
+  }
+  const offers = /^(.*?)\s+offers\s+open[\s-]?mic\b/i.exec(n);
+  if (offers?.[1]) {
+    const venue = offers[1].trim();
+    if (venue.length >= 4 && venue.split(/\s+/).length <= 6) return venue;
+  }
+  if (/\btickets?\b/i.test(n)) {
+    const liveAt = /\blive\s+at\s+([^,»«]+)$/i.exec(n);
+    if (liveAt?.[1]) {
+      const venue = liveAt[1].replace(/[.\s]+$/, "").trim();
+      if (venue.length >= 4 && venue.split(/\s+/).length <= 6) return venue;
+    }
+  }
+  return null;
+}
+
 function looksLikeGenreCityShell(name: string): boolean {
   const toks = tokenizeName(name);
   if (toks.length < 2 || toks.length > 4) return false;
@@ -294,6 +327,7 @@ export function classifyListingName(name: string): ListingNameRejection | null {
   if (looksLikeBareCityState(n)) return "BARE_CITY_STATE";
   if (HYPHEN_NAV_TITLE.test(n)) return "GENERIC_PAGE_TITLE";
   if (looksLikeNewsHeadline(n)) return "NEWS_HEADLINE";
+  if (ARTICLE_HEADLINE.test(n)) return "ARTICLE_OR_LISTICLE";
   // Single-token genre/chrome labels are not venue open mics.
   if (/^(poetry|comedy|jazz|blues|karaoke|trivia|music|live|events?|tickets?)$/i.test(n)) {
     return "GENERIC_PAGE_TITLE";
@@ -336,6 +370,19 @@ export function isPublicListingNameOk(name: string): boolean {
   return classifyListingName(name) === null;
 }
 
+/**
+ * Name safe to show on a public page. Headlines become the venue identity when
+ * that identity is obvious, and stay unpublished when it is not.
+ */
+export function resolvePublishedListingName(name: string): string | null {
+  const raw = (name ?? "").trim();
+  if (!raw) return null;
+  const cleaned = suggestCanonicalListingName(raw);
+  const candidate = (cleaned ?? raw).trim();
+  if (!candidate || classifyListingName(candidate) !== null) return null;
+  return candidate;
+}
+
 export type PublicDisplayBucket = "GOOD" | "TITLE_CLEANUP" | "AMBIGUOUS" | "BAD";
 
 export type PublicDisplayQuality = {
@@ -353,6 +400,11 @@ export function suggestCanonicalListingName(name: string): string | null {
   let n = (name ?? "").trim();
   if (!n) return null;
   const original = n;
+
+  const extracted = extractVenueFromHeadline(n);
+  if (extracted && extracted.toLowerCase() !== n.toLowerCase() && classifyListingName(extracted) === null) {
+    return extracted;
+  }
 
   n = n.replace(/\s*[|\u2013\u2014-]\s*Eventbrite\s*$/i, "");
   n = n.replace(/\s*Tickets?,?\s+Multiple\s+dates?\s*$/i, "");
@@ -441,7 +493,7 @@ export function isPublicListingRenderable(listing: {
   if (listing.verificationStatus === "OUTDATED" || listing.verificationStatus === "UNVERIFIED") {
     return false;
   }
-  return isPublicListingNameOk(listing.name);
+  return resolvePublishedListingName(listing.name) != null;
 }
 
 function scheduleHasConfirmedPublicTime(s: unknown): boolean {
@@ -468,7 +520,7 @@ export function listingIsPubliclyIndexable(listing: {
 }): boolean {
   if (listing.removedAt) return false;
   if (listing.verificationStatus !== "VERIFIED") return false;
-  if (!isPublicListingNameOk(listing.name)) return false;
+  if (!resolvePublishedListingName(listing.name)) return false;
   // Strong indexable pages need a real city + street/place address, not city alone.
   if (!listing.city?.trim()) return false;
   if ((listing.formattedAddress ?? "").trim().length < 8) return false;

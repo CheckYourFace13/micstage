@@ -210,6 +210,35 @@ function looksLikeNewsHeadline(name) {
   return false;
 }
 
+/** Article headlines and breadcrumb scrapes. Keep in sync with listingQuality.ts. */
+const ARTICLE_HEADLINE =
+  /[»«]|(\boffers\s+open[\s-]?mic\b)|(\btickets?\b[\s,:-]{0,8}live\s+at\b)|(:\s*inside\b)|(\binside\s+open[\s-]?mic\b)/i;
+
+function stripOpenMicTail(value) {
+  return value.replace(/\s+open[\s-]?mic(?:\s+nights?)?\s*$/i, "").trim();
+}
+
+function extractVenueFromHeadline(name) {
+  const n = name.trim();
+  if (/[»«]/.test(n)) {
+    const left = stripOpenMicTail((n.split(/[»«]/)[0] ?? "").trim());
+    return left.length >= 4 ? left : null;
+  }
+  const offers = /^(.*?)\s+offers\s+open[\s-]?mic\b/i.exec(n);
+  if (offers?.[1]) {
+    const venue = offers[1].trim();
+    if (venue.length >= 4 && venue.split(/\s+/).length <= 6) return venue;
+  }
+  if (/\btickets?\b/i.test(n)) {
+    const liveAt = /\blive\s+at\s+([^,»«]+)$/i.exec(n);
+    if (liveAt?.[1]) {
+      const venue = liveAt[1].replace(/[.\s]+$/, "").trim();
+      if (venue.length >= 4 && venue.split(/\s+/).length <= 6) return venue;
+    }
+  }
+  return null;
+}
+
 function looksLikeGenreCityShell(name) {
   const toks = tokenizeName(name);
   if (toks.length < 2 || toks.length > 4) return false;
@@ -232,6 +261,7 @@ export function classifyListingName(name) {
   if (looksLikeBareCityState(n)) return "BARE_CITY_STATE";
   if (HYPHEN_NAV_TITLE.test(n)) return "GENERIC_PAGE_TITLE";
   if (looksLikeNewsHeadline(n)) return "NEWS_HEADLINE";
+  if (ARTICLE_HEADLINE.test(n)) return "ARTICLE_OR_LISTICLE";
   if (/^(poetry|comedy|jazz|blues|karaoke|trivia|music|live|events?|tickets?)$/i.test(n)) {
     return "GENERIC_PAGE_TITLE";
   }
@@ -278,6 +308,11 @@ export function suggestCanonicalListingName(name) {
   let n = (name ?? "").trim();
   if (!n) return null;
   const original = n;
+
+  const extracted = extractVenueFromHeadline(n);
+  if (extracted && extracted.toLowerCase() !== n.toLowerCase() && classifyListingName(extracted) === null) {
+    return extracted;
+  }
 
   n = n.replace(/\s*[|\u2013\u2014-]\s*Eventbrite\s*$/i, "");
   n = n.replace(/\s*Tickets?,?\s+Multiple\s+dates?\s*$/i, "");

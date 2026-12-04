@@ -1,6 +1,6 @@
 import type { PrismaClient, Weekday } from "@/generated/prisma/client";
 import { listingDisplayCityRegion } from "@/lib/publicListings/evidenceTrust";
-import { isPublicListingNameOk } from "@/lib/publicListings/listingQuality";
+import { resolvePublishedListingName } from "@/lib/publicListings/listingQuality";
 import { scheduleTimesArePubliclyConfirmed } from "@/lib/publicListings/scheduleTimeSanity";
 import { performanceFormatLabel } from "@/lib/venueDisplay";
 import { weekdayToLabel } from "@/lib/time";
@@ -206,8 +206,9 @@ export async function loadHomepageVerifiedOpenMics(
   });
 
   const candidates = rows
-    .filter((r) => isPublicListingNameOk(r.name) && Boolean(r.city?.trim()))
-    .map((r) => {
+    .flatMap((r) => {
+      const displayName = resolvePublishedListingName(r.name);
+      if (!displayName || !r.city?.trim()) return [];
       const place = listingDisplayCityRegion({
         name: r.name,
         city: r.city,
@@ -227,9 +228,9 @@ export async function loadHomepageVerifiedOpenMics(
       const format = confirmed.map((s) => s.performanceFormat).find(Boolean);
       const city = (place.city || r.city || "").trim();
       const region = place.region || r.region;
-      return {
+      return [{
         slug: r.slug,
-        name: r.name,
+        name: displayName,
         city,
         scheduleLabel,
         formatLabel: format ? performanceFormatLabel(format) : null,
@@ -237,7 +238,7 @@ export async function loadHomepageVerifiedOpenMics(
         hasAnySchedule: r.schedules.length > 0,
         metroKey: homepageMetroKey(city, region),
         geoBucket: homepageGeoBucket(city, region),
-      };
+      }];
     })
     // Homepage strip: real place names + confirmed schedules only (no "schedule being confirmed").
     .filter((r) => Boolean(r.city) && r.hasConfirmedSchedule && Boolean(r.scheduleLabel));

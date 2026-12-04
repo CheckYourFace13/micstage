@@ -4,7 +4,6 @@ import { FindOpenMicsClient } from "@/components/find-open-mics/FindOpenMicsClie
 import { FinderHubRedirect } from "@/components/find-open-mics/FinderHubRedirect";
 import { FinderVerifiedFallback } from "@/components/find-open-mics/FinderVerifiedFallback";
 import { loadPublicDiscoveryLocationRows } from "@/lib/discoveryLocationRows";
-import { hasGoogleMapsBrowserKey } from "@/lib/env/publicGoogleMaps.server";
 import { getPrismaOrNull } from "@/lib/prisma";
 import { loadHomepageVerifiedOpenMics } from "@/lib/publicListings/homepageVerified";
 import { buildPublicMetadata } from "@/lib/publicSeo";
@@ -42,8 +41,6 @@ export default async function FindOpenMicsPage() {
     console.error("find-open-mics load", e);
     loadError = true;
   }
-
-  const showGooglePlaceSuggestions = hasGoogleMapsBrowserKey();
 
   return (
     <div className="min-h-dvh bg-black text-white">
@@ -94,10 +91,7 @@ export default async function FindOpenMicsPage() {
           ) : (
             <div className="order-1 md:order-4">
               <div className="rounded-xl ring-1 ring-white/10 md:rounded-none md:ring-0">
-                <FindOpenMicsClient
-                  locationRows={locationRows}
-                  showGooglePlaceSuggestions={showGooglePlaceSuggestions}
-                />
+                <FindOpenMicsClient locationRows={locationRows} />
               </div>
               <FinderVerifiedFallback listings={fallback} />
             </div>

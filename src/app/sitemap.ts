@@ -8,8 +8,8 @@ import { getAllResourceArticles } from "@/lib/resourcesContent";
 import { marketingSitemapSupplements } from "@/lib/marketing/indexability";
 import { publicListingWhereDiscoverable } from "@/lib/publicListings/queries";
 import { listingMeetsPublicSeoIndexGate, venueIsSitemapEligible } from "@/lib/publicListings/listingSeo";
-import { isPublicListingNameOk } from "@/lib/publicListings/listingQuality";
-import { evaluateOpenMicEvidence } from "@/lib/publicListings/openMicEvidence";
+import { isPublicListingNameOk, resolvePublishedListingName } from "@/lib/publicListings/listingQuality";
+import { evaluateOpenMicEvidence, explicitOpenMicMatch } from "@/lib/publicListings/openMicEvidence";
 import { dedupeByPublicDiscoveryIdentity } from "@/lib/publicListings/publicDiscoveryIdentity";
 import { listingHasGeoConflict } from "@/lib/publicListings/evidenceTrust";
 
@@ -156,31 +156,41 @@ async function baseSitemap(): Promise<MetadataRoute.Sitemap> {
           kind: "claimed" as const,
         })),
         ...listings
-          .filter(
-            (l) =>
-              isPublicListingNameOk(l.name) &&
-              !listingHasGeoConflict({
+          .flatMap((l) => {
+            const displayName = resolvePublishedListingName(l.name);
+            if (!displayName) return [];
+            if (
+              listingHasGeoConflict({
                 region: l.region,
                 city: l.city,
                 formattedAddress: l.formattedAddress,
-                name: l.name,
-              }) &&
+                name: displayName,
+              })
+            ) {
+              return [];
+            }
+            const evidenceName = isPublicListingNameOk(l.name) ? l.name : displayName;
+            const trusted =
               evaluateOpenMicEvidence({
-                listingName: l.name,
+                listingName: evidenceName,
                 schedules: l.schedules,
                 sourceUrl: l.sourceUrl,
                 websiteUrl: l.websiteUrl,
-              }).trusted,
-          )
-          .map((l) => ({
-            name: l.name,
-            city: l.city,
-            region: l.region,
-            googlePlaceId: l.googlePlaceId,
-            updatedAt: l.updatedAt,
-            hasSchedule: l.schedules.length > 0,
-            kind: "verified" as const,
-          })),
+              }).trusted ||
+              (displayName !== l.name.trim() && Boolean(explicitOpenMicMatch(l.name)));
+            if (!trusted) return [];
+            return [
+              {
+                name: displayName,
+                city: l.city,
+                region: l.region,
+                googlePlaceId: l.googlePlaceId,
+                updatedAt: l.updatedAt,
+                hasSchedule: l.schedules.length > 0,
+                kind: "verified" as const,
+              },
+            ];
+          }),
       ],
       (r) => ({ googlePlaceId: r.googlePlaceId, name: r.name, city: r.city, region: r.region }),
       (r) => ({ kind: r.kind, hasSchedule: r.hasSchedule }),

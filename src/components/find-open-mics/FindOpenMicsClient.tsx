@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
-import { VenuePlacePicker } from "@/app/register/venue/VenuePlacePicker";
 import { DiscoveryListingBadge } from "@/components/discovery/DiscoveryListingBadge";
 import { EmptyDiscoveryActions } from "@/components/publicListings/EmptyDiscoveryActions";
 import type { PublicDiscoveryLocationRow } from "@/lib/discoveryLocationRows";
+import { nearbyPresentation } from "@/lib/geo/finderSearch";
 import { trackMarketingEvent } from "@/lib/marketingTracking";
 
 /** Keep in sync with `MIN_VENUES_FOR_PRIMARY_CITY_DISCOVERY` in discoveryMarket (client-safe copy). */
@@ -28,10 +28,8 @@ type NearbyVenue = {
 
 export function FindOpenMicsClient(props: {
   locationRows: PublicDiscoveryLocationRow[];
-  /** From server only - whether Google Places suggestions UI may load. */
-  showGooglePlaceSuggestions?: boolean;
 }) {
-  const { locationRows, showGooglePlaceSuggestions = false } = props;
+  const { locationRows } = props;
   const [mode, setMode] = useState<"nearby" | "metro">("nearby");
   const [nearbyList, setNearbyList] = useState<NearbyVenue[] | null>(null);
   const [nearbyContext, setNearbyContext] = useState<string | null>(null);
@@ -196,6 +194,9 @@ export function FindOpenMicsClient(props: {
                 <input
                   value={zip}
                   onChange={(e) => setZip(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void onZipSearch();
+                  }}
                   inputMode="numeric"
                   placeholder="e.g. 60601"
                   className="h-11 min-w-[8rem] flex-1 rounded-md border border-white/15 bg-black/40 px-3 text-white placeholder:text-white/40"
@@ -232,23 +233,6 @@ export function FindOpenMicsClient(props: {
             </div>
           </div>
 
-          {showGooglePlaceSuggestions ? (
-            <div className="rounded-xl border border-white/10 bg-black/25 p-3 md:p-4">
-              <div className="text-xs font-medium text-white/85 md:text-sm md:text-white/90">City or area (suggestions)</div>
-              <p className="mt-1 text-[10px] leading-snug text-white/45 md:text-xs md:leading-relaxed md:text-white/50">
-                Optional: start typing a city, ZIP code, neighborhood, or venue name, then choose the best match.
-              </p>
-              <div className="mt-3">
-                <VenuePlacePicker
-                  types={["(cities)"]}
-                  label="Start typing a city or region"
-                  placeholder="e.g. Nashville, Austin..."
-                  onPlace={(p) => void runNearby(p.lat, p.lng, p.formattedAddress, "place")}
-                />
-              </div>
-            </div>
-          ) : null}
-
           {error ? (
             <div className="rounded-lg border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-sm text-amber-100/90">
               {error}
@@ -258,13 +242,27 @@ export function FindOpenMicsClient(props: {
 
           {nearbyList && nearbyList.length > 0 ? (
             <div className="border-t border-white/10 pt-4 md:pt-6">
-              {nearbyContext ? (
-                <p className="text-xs text-white/60 md:text-sm md:text-white/70">
-                  Results near <span className="text-white/90">{nearbyContext}</span>
-                </p>
-              ) : null}
-              <ul className="mt-3 grid gap-2 md:mt-4 md:gap-3">
-                {nearbyList.map((v) => (
+              {(() => {
+                const presented = nearbyPresentation(nearbyList);
+                const place = nearbyContext ?? "that place";
+                return (
+                  <>
+                    {presented.noneNear ? (
+                      <div>
+                        <p className="text-sm text-white/85">
+                          No open mics listed near <span className="text-white">{place}</span> yet.
+                        </p>
+                        {presented.rows.length > 0 ? (
+                          <p className="mt-2 text-xs text-white/55">Nearest listed open mics</p>
+                        ) : null}
+                      </div>
+                    ) : nearbyContext ? (
+                      <p className="text-xs text-white/60 md:text-sm md:text-white/70">
+                        Results near <span className="text-white/90">{nearbyContext}</span>
+                      </p>
+                    ) : null}
+                    <ul className="mt-3 grid gap-2 md:mt-4 md:gap-3">
+                      {presented.rows.map((v) => (
                   <li key={`${v.href}-${v.slug}`}>
                     <Link
                       href={v.href}
@@ -289,8 +287,11 @@ export function FindOpenMicsClient(props: {
                       </p>
                     </Link>
                   </li>
-                ))}
-              </ul>
+                      ))}
+                    </ul>
+                  </>
+                );
+              })()}
             </div>
           ) : nearbyList && nearbyList.length === 0 ? (
             <EmptyDiscoveryActions context="nearby search returned zero results" />

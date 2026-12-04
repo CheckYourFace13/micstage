@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { listingHasGeoConflict } from "@/lib/publicListings/evidenceTrust";
-import { isPublicListingNameOk } from "@/lib/publicListings/listingQuality";
-import { evaluateOpenMicEvidence } from "@/lib/publicListings/openMicEvidence";
+import { isPublicListingNameOk, resolvePublishedListingName } from "@/lib/publicListings/listingQuality";
+import { evaluateOpenMicEvidence, explicitOpenMicMatch } from "@/lib/publicListings/openMicEvidence";
 
 /**
  * Listings shown in public discovery. Only fully VERIFIED, unclaimed listings
@@ -70,23 +70,35 @@ const listingSelect = {
 export type PublicOpenMicListingPayload = Prisma.PublicOpenMicListingGetPayload<{ select: typeof listingSelect }>;
 
 function listingPassesPublicOpenMicGate(l: PublicOpenMicListingPayload): boolean {
-  if (!isPublicListingNameOk(l.name)) return false;
+  const displayName = resolvePublishedListingName(l.name);
+  if (!displayName) return false;
   if (
     listingHasGeoConflict({
       region: l.region,
       city: l.city,
       formattedAddress: l.formattedAddress,
-      name: l.name,
+      name: displayName,
     })
   ) {
     return false;
   }
-  return evaluateOpenMicEvidence({
-    listingName: l.name,
+  const evidenceName = isPublicListingNameOk(l.name) ? l.name : displayName;
+  const trusted = evaluateOpenMicEvidence({
+    listingName: evidenceName,
     schedules: l.schedules,
     sourceUrl: l.sourceUrl,
     websiteUrl: l.websiteUrl,
   }).trusted;
+  if (trusted) return true;
+  // A rewritten headline still confirms an open mic when the venue name is clear.
+  return displayName !== l.name.trim() && Boolean(explicitOpenMicMatch(l.name));
+}
+
+function presentPublicListing(row: PublicOpenMicListingPayload): PublicOpenMicListingPayload | null {
+  if (!listingPassesPublicOpenMicGate(row)) return null;
+  const name = resolvePublishedListingName(row.name);
+  if (!name) return null;
+  return name === row.name ? row : { ...row, name };
 }
 
 export async function loadDiscoverablePublicListings(
@@ -97,7 +109,10 @@ export async function loadDiscoverablePublicListings(
     orderBy: [{ name: "asc" }],
     select: listingSelect,
   });
-  return rows.filter((l) => listingPassesPublicOpenMicGate(l));
+  return rows.flatMap((l) => {
+    const next = presentPublicListing(l);
+    return next ? [next] : [];
+  });
 }
 
 export async function loadPublicOpenMicListingBySlug(
@@ -169,7 +184,10 @@ export async function loadFeaturedPublicListings(
     take: limit * 3,
     select: listingSelect,
   });
-  return rows.filter((l) => listingPassesPublicOpenMicGate(l)).slice(0, limit);
+  return rows.flatMap((l) => {
+    const next = presentPublicListing(l);
+    return next ? [next] : [];
+  }).slice(0, limit);
 }
 
 /** Other discoverable listings in the same city (or region fallback). Does not invent rows. */
@@ -199,7 +217,10 @@ export async function loadNearbyPublicListings(
   });
 
   return rows
-    .filter((l) => listingPassesPublicOpenMicGate(l))
+    .flatMap((l) => {
+      const next = presentPublicListing(l);
+      return next ? [next] : [];
+    })
     .slice(0, limit)
     .map((l) => ({ slug: l.slug, name: l.name, city: l.city, region: l.region }));
 }
